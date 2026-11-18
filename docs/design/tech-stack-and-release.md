@@ -51,11 +51,13 @@ mybox-cli/
 │   │   ├── paginate.go         커서 순회
 │   │   ├── resolve.go          경로 → resourceId
 │   │   └── transfer.go         업로드, 다운로드 스트리밍
-│   ├── cli/                    cobra 명령 (files, transfer, other, schema), 실서버 E2E 테스트
+│   ├── cli/                    cobra 명령 (files, transfer, other, schema, skill), 실서버 E2E 테스트
 │   ├── output/                 JSON, 표, jq, 오류 출력
 │   ├── auth/                   토큰 조회 순서, OS 자격 증명 저장소
 │   ├── config/                 설정 파일, 환경 변수
 │   └── fakeserver/             테스트용 가짜 MYBOX 서버
+├── skills/mybox-cli/SKILL.md   에이전트 skill 원본 (skills/embed.go로 실행 파일에 내장)
+├── scripts/                    설치 스크립트 (install.sh, install.ps1, install.cmd)
 ├── testdata/script/            testscript 시나리오
 ├── docs/
 ├── .github/workflows/          ci.yml, release.yml
@@ -93,47 +95,15 @@ mybox-cli/
 
 버전 정보는 `-ldflags`로 주입합니다: `main.version`, `main.commit`, `main.date`.
 
-### 5.2 `.goreleaser.yaml` 초안
+### 5.2 `.goreleaser.yaml`
 
-```yaml
-version: 2
-project_name: mybox-cli
+설정은 저장소의 [`.goreleaser.yaml`](../../.goreleaser.yaml)이 원본입니다. 요점은 다음과 같습니다.
 
-before:
-  hooks:
-    - go mod tidy
-    - go generate ./...
-
-builds:
-  - id: mybox-cli
-    main: ./cmd/mybox-cli
-    binary: mybox-cli
-    env: [CGO_ENABLED=0]
-    goos: [linux, darwin, windows]
-    goarch: [amd64, arm64]
-    flags: [-trimpath]
-    ldflags:
-      - -s -w -X main.version={{.Version}} -X main.commit={{.ShortCommit}} -X main.date={{.Date}}
-
-archives:
-  - formats: [tar.gz]
-    format_overrides:
-      - goos: windows
-        formats: [zip]
-    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
-    files: [README.md, LICENSE]
-
-checksum:
-  name_template: checksums.txt
-
-snapshot:
-  version_template: "{{ incpatch .Version }}-next"
-
-changelog:
-  use: git
-  filters:
-    exclude: ["^docs:", "^test:", "^chore:"]
-```
+- 빌드를 Unix(linux, darwin)와 Windows로 나눕니다. 빌드 설정은 같고, 압축 파일에 넣는 설치 스크립트만 다르기 때문입니다.
+- Unix 압축 파일(tar.gz): `mybox-cli`, `install.sh`(권한 0755), `README.md`, `LICENSE`
+- Windows 압축 파일(zip): `mybox-cli.exe`, `install.ps1`, `install.cmd`, `README.md`, `LICENSE`
+- 설치 스크립트는 실행 파일을 사용자 디렉터리에 복사하고 `mybox-cli skill install`로 에이전트 skill을 설치합니다(README의 "설치" 절).
+- `install.ps1`은 UTF-8 BOM으로 저장합니다. Windows PowerShell 5.1은 BOM이 없으면 한글을 잘못 읽습니다. `.cmd`, `.ps1`은 `.gitattributes`에서 CRLF로 고정합니다.
 
 로컬 확인: `mise exec -- goreleaser release --snapshot --clean` (태그 없이 `dist/`에 빌드)
 
@@ -162,20 +132,20 @@ jobs:
 ```
 
 
-PR 검사 작업: `go generate` 결과 비교, `golangci-lint run`, `go test ./...`, `goreleaser check`.
+PR 검사 작업: `go generate` 결과 비교, `golangci-lint run`, `go test ./...`, `goreleaser check`, 설치 스크립트 실행 확인(Linux `install.sh`, Windows `install.cmd`).
 
 ### 5.4 배포 채널
 
 | 채널 | 우선순위 | 설명 |
 |---|---|---|
-| 릴리즈 페이지 바이너리 | 1단계 | 기본 |
-| `go install github.com/kall/mybox-cli/cmd/mybox-cli@latest` | 1단계 | Go 사용자 |
+| 릴리즈 압축 파일 + 설치 스크립트 | 1단계 | 기본. 실행 파일과 skill을 함께 설치 |
+| `go install github.com/kall/mybox-cli/cmd/mybox-cli@latest` | 1단계 | Go 사용자. skill은 `mybox-cli skill install`로 따로 설치 |
 | mise (`ubi:` / `github:` 백엔드) | 1단계 | 릴리즈 아카이브 이름 규칙만 지키면 추가 작업 없음 |
 | Homebrew tap | 2단계 | goreleaser `brews` 설정 |
 | Scoop bucket | 2단계 | goreleaser `scoops` 설정 |
 | 서명 (cosign), SBOM | 2단계 | 공급망 보안 |
 
-macOS에서 브라우저로 받은 바이너리는 Gatekeeper 격리 속성이 붙습니다. 공증(notarization)은 Apple 개발자 계정이 필요하므로 2단계에서 검토합니다. 그전에는 `xattr -d com.apple.quarantine mybox-cli` 안내를 README에 넣습니다.
+macOS에서 브라우저로 받은 바이너리는 Gatekeeper 격리 속성이 붙습니다. 공증(notarization)은 Apple 개발자 계정이 필요하므로 2단계에서 검토합니다. 그전에는 `install.sh`가 격리 속성을 지웁니다.
 
 ## 6. 테스트 전략
 

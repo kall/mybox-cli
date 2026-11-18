@@ -57,7 +57,7 @@ stderr '"hint":'
 # schema는 토큰 없이 동작
 env MYBOX_TOKEN=
 exec mybox-cli schema --jq '.commands | length'
-stdout '^27$'
+stdout '^29$'
 exec mybox-cli schema -r --jq '.commands[] | select(.command=="ls") | .operations | join(",")'
 stdout '^listFolderResources,listRootResources$'
 

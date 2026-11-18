@@ -1,3 +1,6 @@
 # Windows 체크아웃에서도 LF 유지 (testscript txtar의 파일 크기·golden 비교가 줄바꿈에 영향받음)
 * text=auto eol=lf
 *.gen.go linguist-generated=true
+# Windows 설치 스크립트는 CRLF로 배포한다 (cmd.exe, PowerShell 5.1 호환)
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
