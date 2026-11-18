@@ -34,27 +34,31 @@ mise exec -- go build ./...
 
 원칙: **CGO를 쓰지 않습니다**(`CGO_ENABLED=0`). 크로스 컴파일과 정적 바이너리 배포가 쉬워집니다.
 
-## 3. 디렉터리 구조 (제안)
+## 3. 디렉터리 구조
 
 ```
 mybox-cli/
-├── cmd/mybox-cli/main.go          진입점 (버전 정보 주입)
+├── cmd/mybox-cli/              진입점 (버전 정보 주입), testscript 실행
 ├── api/openapi.yaml            API 명세 (원본)
 ├── internal/
 │   ├── apiclient/              oapi-codegen 생성 코드 (직접 수정 금지)
 │   │   ├── gen.go              //go:generate 지시문
 │   │   └── client.gen.go
-│   ├── mybox-cli/                  생성 코드를 감싼 고수준 클라이언트
-│   │   ├── client.go           인증, 재시도, 오류 변환
+│   ├── mybox/                  생성 코드를 감싼 고수준 클라이언트
+│   │   ├── client.go           API 20개 메서드, 오류 변환
+│   │   ├── transport.go        재시도, --dry-run 기록
+│   │   ├── errors.go           오류 모델, 종료 코드
 │   │   ├── paginate.go         커서 순회
 │   │   ├── resolve.go          경로 → resourceId
 │   │   └── transfer.go         업로드, 다운로드 스트리밍
-│   ├── cli/                    cobra 명령 (명령 1개당 파일 1개)
-│   ├── output/                 JSON, 표, jq, 오류 출력, 종료 코드
-│   ├── auth/                   토큰 조회 순서, 키체인
-│   └── config/
+│   ├── cli/                    cobra 명령 (files, transfer, other, schema), 실서버 E2E 테스트
+│   ├── output/                 JSON, 표, jq, 오류 출력
+│   ├── auth/                   토큰 조회 순서, OS 자격 증명 저장소
+│   ├── config/                 설정 파일, 환경 변수
+│   └── fakeserver/             테스트용 가짜 MYBOX 서버
 ├── testdata/script/            testscript 시나리오
 ├── docs/
+├── .github/workflows/          ci.yml, release.yml
 ├── .goreleaser.yaml
 ├── .golangci.yml
 └── mise.toml

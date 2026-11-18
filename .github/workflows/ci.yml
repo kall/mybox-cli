@@ -1,0 +1,41 @@
+name: ci
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - name: 생성 코드가 명세와 같은지 확인
+        run: |
+          mise exec -- go generate ./...
+          git diff --exit-code -- internal/apiclient
+      - name: go mod tidy 확인
+        run: |
+          mise exec -- go mod tidy
+          git diff --exit-code -- go.mod go.sum
+      - name: lint
+        run: mise exec -- golangci-lint run ./...
+      - name: test
+        run: mise exec -- go test -race ./...
+      - name: goreleaser 설정 확인
+        run: mise exec -- goreleaser check
+
+  build:
+    strategy:
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go
+      - run: mise exec -- go test ./...

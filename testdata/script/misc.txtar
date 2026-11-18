@@ -1,0 +1,30 @@
+# storage, api, url
+
+exec mybox-cli storage get -r --jq '.trashAutoDeleteDays'
+stdout '^30$'
+exec mybox-cli storage set-trash-days 15
+stdout '"trashAutoDeleteDays":15'
+exit-code 2 mybox-cli storage set-trash-days 7
+stderr '0, 5, 15, 30, 50'
+
+exec mybox-cli api GET /v1/drive/storage -r --jq .trashAutoDeleteDays
+stdout '^15$'
+exec mybox-cli api POST /v1/drive/folders --data '{"folderName":"api폴더"}'
+stdout '"name":"api폴더"'
+exec mybox-cli api DELETE /v1/drive/trash
+stdout '"ok":true'
+exit-code 2 mybox-cli api GET v1/drive/storage
+exit-code 5 mybox-cli api GET /v1/nothing
+
+exec mybox-cli url download /문서/메모.txt -r --jq .expiresIn
+stdout '^600$'
+exec mybox-cli url upload --name x.txt --size 3 --parent /문서
+stdout '"uploadUrl":"http'
+exit-code 2 mybox-cli url upload --name x.txt
+
+# 표 형식의 키-값 출력
+exec mybox-cli storage get --format table
+stdout 'trashAutoDeleteDays +15'
+
+exit-code 2 mybox-cli ls --format xml
+exit-code 2 mybox-cli ls --jq '.['

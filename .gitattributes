@@ -1,0 +1,3 @@
+# Windows 체크아웃에서도 LF 유지 (testscript txtar의 파일 크기·golden 비교가 줄바꿈에 영향받음)
+* text=auto eol=lf
+*.gen.go linguist-generated=true

@@ -1,0 +1,85 @@
+# 쓰기 명령: mkdir, upload, download, cp, mv, rename, fav, rm, trash
+
+exec mybox-cli mkdir /작업
+stdout '"created":true'
+exit-code 6 mybox-cli mkdir /작업
+stderr '"code":"PLAT-409"'
+stderr 'overwrite'
+
+exec mybox-cli mkdir -p /작업/a/b
+stdout '"path":"/작업/a/b"'
+exec mybox-cli mkdir -p /작업/a/b
+stdout '"created":false'
+
+# 업로드 → 크기 확인 → 다운로드
+exec mybox-cli -q upload hello.txt /작업
+stdout '"name":"hello.txt"'
+stdout '"fileSize":25'
+exit-code 6 mybox-cli -q upload hello.txt /작업
+exec mybox-cli -q upload hello.txt /작업 --overwrite --name 안녕.txt
+stdout '"name":"안녕.txt"'
+
+exec mybox-cli -q download /작업/hello.txt out/
+stdout '"bytes":25'
+cmp out/hello.txt hello.txt
+exit-code 6 mybox-cli -q download /작업/hello.txt out/
+stderr CLI_LOCAL_EXISTS
+exec mybox-cli -q download /작업/hello.txt out/ --force
+
+exec mybox-cli download /작업/hello.txt -
+cmp stdout hello.txt
+stderr '"bytes":25'
+
+exit-code 2 mybox-cli download /작업
+stderr CLI_NOT_A_FILE
+
+# 복사·이동·이름 변경
+exec mybox-cli cp /작업/hello.txt /작업/a --name copy.txt
+stdout '"action":"copy"'
+exec mybox-cli mv /작업/a/copy.txt /작업/a/b
+stdout '"action":"move"'
+exec mybox-cli rename /작업/a/b/copy.txt renamed.txt
+stdout '"name":"renamed.txt"'
+exec mybox-cli stat /작업/a/b/renamed.txt -r --jq .type
+stdout '^file$'
+
+exec mybox-cli fav /작업/hello.txt
+stdout '"isFavorite":true'
+exec mybox-cli unfav /작업/hello.txt
+stdout '"isFavorite":false'
+
+# 휴지통으로 이동 → 복원
+exec mybox-cli stat /작업/a/b/renamed.txt -r --jq .resourceId
+stdout2env FID
+exec mybox-cli rm /작업/a/b/renamed.txt
+stdout '"ok":true'
+exec mybox-cli trash ls -r --jq '.resources[].resourceId'
+stdout $FID
+exec mybox-cli trash restore $FID
+stdout '"ok":true'
+exec mybox-cli stat /작업/a/b/renamed.txt
+
+# 여러 개 중 일부 실패: 결과는 stdout, 첫 오류는 stderr, 종료 코드는 첫 오류 기준
+exit-code 5 mybox-cli rm /작업/a/b/renamed.txt /작업/없음
+stdout '"ok":false'
+stdout '"target":"/작업/없음"'
+stderr CLI_NOT_FOUND_PATH
+
+# 영구 삭제는 --yes 필요 (종료 코드 10)
+exit-code 10 mybox-cli trash rm $FID
+stderr CLI_CONFIRM_REQUIRED
+exec mybox-cli trash rm $FID --yes
+stdout '"ok":true'
+exit-code 5 mybox-cli trash restore $FID
+
+# 휴지통 경로 지정은 거부
+exit-code 2 mybox-cli trash restore /작업
+stderr 'ID로 지정'
+
+exit-code 10 mybox-cli trash empty
+stderr '"fileCount"'
+exec mybox-cli trash empty --yes
+stdout '"action":"empty-trash"'
+
+-- hello.txt --
+hello mybox-cli 안녕!!
