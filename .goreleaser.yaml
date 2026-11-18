@@ -8,23 +8,45 @@ before:
     - go generate ./...
 
 builds:
-  - id: mybox-cli
+  # 압축 파일마다 다른 설치 스크립트를 넣으려고 Unix와 Windows 빌드를 나눈다. 빌드 설정은 같다.
+  - &build
+    id: unix
     main: ./cmd/mybox-cli
     binary: mybox-cli
     env: [CGO_ENABLED=0]
-    goos: [linux, darwin, windows]
+    goos: [linux, darwin]
     goarch: [amd64, arm64]
     flags: [-trimpath]
     ldflags:
       - -s -w -X main.version={{.Version}} -X main.commit={{.ShortCommit}} -X main.date={{.Date}}
+  - <<: *build
+    id: windows
+    goos: [windows]
 
 archives:
-  - formats: [tar.gz]
-    format_overrides:
-      - goos: windows
-        formats: [zip]
+  # 압축을 풀고 설치 스크립트를 실행하면 설치된다 (README의 설치 절).
+  - id: unix
+    ids: [unix]
+    formats: [tar.gz]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
-    files: [README.md, LICENSE]
+    files:
+      - README.md
+      - LICENSE
+      - src: scripts/install.sh
+        strip_parent: true
+        info:
+          mode: 0755
+  - id: windows
+    ids: [windows]
+    formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+      - LICENSE
+      - src: scripts/install.ps1
+        strip_parent: true
+      - src: scripts/install.cmd
+        strip_parent: true
 
 checksum:
   name_template: checksums.txt

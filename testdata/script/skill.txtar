@@ -1,0 +1,50 @@
+# skill print, skill install. 토큰 없이 동작한다.
+env MYBOX_TOKEN=
+env HOME=$WORK/home
+env USERPROFILE=$WORK/home
+
+exec mybox-cli skill print
+stdout '^name: mybox-cli$'
+stdout '^version: "dev"$'
+! stdout '__MYBOX_CLI_VERSION__'
+
+# 기본 위치에 새로 설치
+exec mybox-cli skill install
+stdout '"status":"created"'
+exists $HOME/.claude/skills/mybox-cli/SKILL.md
+grep '^installed_sha256: [0-9a-f]{64}$' $HOME/.claude/skills/mybox-cli/SKILL.md
+grep '^version: "dev"$' $HOME/.claude/skills/mybox-cli/SKILL.md
+
+# 고치지 않은 설치본은 바꾼다
+exec mybox-cli skill install
+stdout '"status":"updated"'
+
+# 사용자가 고친 파일은 --force 없이 덮어쓰지 않는다
+cp modified.md $HOME/.claude/skills/mybox-cli/SKILL.md
+exit-code 6 mybox-cli skill install
+stderr '"code":"CLI_LOCAL_EXISTS"'
+stderr '"reason":"modified"'
+exec mybox-cli skill install --force
+stdout '"status":"forced"'
+! grep '추가한 줄' $HOME/.claude/skills/mybox-cli/SKILL.md
+
+# 설치 기록이 없는 파일도 덮어쓰지 않는다
+exit-code 6 mybox-cli skill install --dir other
+stderr '"reason":"no_record"'
+
+# --dir
+exec mybox-cli skill install --dir new/skill
+stdout '"status":"created"'
+exists new/skill/SKILL.md
+
+-- other/SKILL.md --
+---
+name: mybox-cli
+---
+직접 쓴 문서
+-- modified.md --
+---
+name: mybox-cli
+installed_sha256: 0000000000000000000000000000000000000000000000000000000000000000
+---
+추가한 줄

@@ -9,20 +9,66 @@
 
 ## 설치
 
-[릴리즈 페이지](https://github.com/kall/mybox-cli/releases)에서 OS에 맞는 파일을 받아 `PATH`에 둡니다.
+릴리즈 압축 파일을 받아 풀고, 안에 있는 설치 스크립트를 실행합니다. 관리자 권한은 필요 없습니다. 새 버전도 같은 방법으로 설치합니다(덮어씁니다). 설치 스크립트는 실행 파일과 함께 **에이전트 skill(SKILL.md)도 설치**합니다.
+
+| OS | 압축 파일 | 설치 스크립트 |
+|---|---|---|
+| Linux | `mybox-cli_<버전>_linux_amd64.tar.gz`, `..._linux_arm64.tar.gz` | `install.sh` |
+| macOS | `mybox-cli_<버전>_darwin_amd64.tar.gz`, `..._darwin_arm64.tar.gz` (Apple 실리콘은 arm64) | `install.sh` |
+| Windows | `mybox-cli_<버전>_windows_amd64.zip`, `..._windows_arm64.zip` | `install.cmd` (또는 `install.ps1`) |
+
+파일은 [릴리즈 페이지](https://github.com/kall/mybox-cli/releases)에서 받습니다. 저장소가 비공개인 동안에는 브라우저로 로그인해서 받거나 `gh`로 받습니다.
 
 ```sh
-# 예: Linux amd64
-tar xzf mybox-cli_<버전>_linux_amd64.tar.gz
-sudo install mybox-cli /usr/local/bin/
+gh release download --repo kall/mybox-cli --pattern '*linux_amd64.tar.gz' --pattern checksums.txt
 ```
 
-macOS에서 브라우저로 받은 경우 처음 실행할 때 차단되면 격리 속성을 지웁니다: `xattr -d com.apple.quarantine mybox-cli`
+### Linux, macOS
 
-Go로 설치할 수도 있습니다(저장소가 비공개인 동안에는 `GOPRIVATE=github.com/kall/*` 필요).
+```sh
+sha256sum -c --ignore-missing checksums.txt   # macOS: shasum -a 256 -c --ignore-missing checksums.txt
+mkdir mybox-cli && tar -xzf mybox-cli_<버전>_linux_amd64.tar.gz -C mybox-cli
+./mybox-cli/install.sh
+```
+
+`install.sh`가 하는 일:
+
+1. `mybox-cli`를 `~/.local/bin`에 복사합니다. 다른 곳에 두려면 `--dir <디렉터리>`를 주거나 `MYBOX_CLI_INSTALL_DIR`을 설정합니다.
+2. macOS에서는 격리 속성(`com.apple.quarantine`)을 지웁니다. 실행 파일에 코드 서명이 없어서, 지우지 않으면 Gatekeeper가 실행을 막습니다.
+3. `mybox-cli version`으로 실행되는지 확인합니다.
+4. `mybox-cli skill install`로 에이전트 skill을 `~/.claude/skills/mybox-cli/SKILL.md`에 설치합니다. 건너뛰려면 `--no-skill`을 줍니다.
+5. 설치 디렉터리가 `PATH`에 없으면, 셸 설정 파일에 더할 줄을 알려 줍니다.
+
+### Windows
+
+zip을 풀고, 푼 폴더에서 터미널(PowerShell 또는 명령 프롬프트)로 실행합니다.
+
+```powershell
+Expand-Archive mybox-cli_<버전>_windows_amd64.zip -DestinationPath mybox-cli
+.\mybox-cli\install.cmd
+```
+
+`install.cmd`는 실행 정책과 상관없이 `install.ps1`을 실행합니다. 옵션은 `install.ps1`과 같습니다: `-Dir <디렉터리>`, `-NoSkill`, `-NoPath`.
+
+`install.ps1`이 하는 일:
+
+1. `mybox-cli.exe`를 `%LOCALAPPDATA%\Programs\mybox-cli`에 복사합니다(`-Dir` 또는 `MYBOX_CLI_INSTALL_DIR`로 바꿀 수 있습니다).
+2. 인터넷에서 받은 파일 표시를 지웁니다(`Unblock-File`). SmartScreen이 실행을 막지 않게 하기 위해서입니다.
+3. `mybox-cli version`으로 실행되는지 확인합니다.
+4. `mybox-cli skill install`로 에이전트 skill을 설치합니다(`-NoSkill`로 건너뜁니다).
+5. 설치 디렉터리를 사용자 `PATH`에 더합니다(`-NoPath`로 건너뜁니다). 새 터미널부터 적용됩니다.
+
+### 설치 뒤
+
+사람이 한 번 토큰을 저장합니다(아래 "인증"). 에이전트는 이 단계를 할 수 없습니다.
+
+### Go로 설치
+
+`go install`은 실행 파일만 설치합니다. skill은 따로 설치합니다. 저장소가 비공개인 동안에는 `GOPRIVATE=github.com/kall/*`가 필요합니다.
 
 ```sh
 go install github.com/kall/mybox-cli/cmd/mybox-cli@latest
+mybox-cli skill install
 ```
 
 ## 인증
@@ -35,7 +81,8 @@ go install github.com/kall/mybox-cli/cmd/mybox-cli@latest
 export MYBOX_TOKEN=mbx_pat_...
 
 # OS 자격 증명 저장소 (macOS Keychain, Windows Credential Manager, Linux Secret Service)
-printf %s "$PAT" | mybox-cli auth login --token-stdin --expires-in 90d
+mybox-cli auth login --token-stdin --expires-in 90d
+# 토큰을 붙여 넣고 Enter 다음 Ctrl+D (Windows: Enter, Ctrl+Z, Enter)
 
 mybox-cli auth status
 ```
@@ -88,6 +135,7 @@ mybox-cli mkdir /새폴더 --dry-run   # 보낼 요청만 출력
 | `auth login\|logout\|status` | 토큰 관리 | |
 | `api <METHOD> <PATH>` | 원시 호출 | 임의 |
 | `schema` | 전체 명령 카탈로그 JSON | |
+| `skill print`, `skill install` | 에이전트 skill 출력, 설치 | |
 
 전역 플래그: `--jq <식>`, `-r/--raw`, `--pretty`, `--format json|table`, `--dry-run`, `-q/--quiet`, `--timeout`
 
@@ -121,16 +169,16 @@ mybox-cli mkdir /새폴더 --dry-run   # 보낼 요청만 출력
 
 ## AI 에이전트에서 쓰기
 
-에이전트에게 [docs/agent-guide.md](docs/agent-guide.md)를 읽게 하거나, 다음 내용을 `AGENTS.md`나 `CLAUDE.md`에 넣습니다.
+에이전트용 사용 규칙은 skill 문서([skills/mybox-cli/SKILL.md](skills/mybox-cli/SKILL.md))에 있습니다. 이 문서는 실행 파일 안에 들어 있어서 skill과 CLI의 버전이 항상 같습니다. 설치 스크립트가 skill도 설치합니다.
 
-```markdown
-## MYBOX 파일 작업
-- `mybox-cli`로 네이버 MYBOX 파일을 다룬다. 처음에 `mybox-cli schema`로 명령 목록을 확인한다.
-- 결과는 stdout JSON이다. 필요한 필드만 `--jq`로 뽑는다 (문자열은 `-r --jq`).
-- 대상은 `/`로 시작하는 경로 또는 resourceId다.
-- 쓰기 작업은 먼저 `--dry-run`으로 확인한다. 영구 삭제(`trash rm`, `trash empty`)는 사용자 확인 없이 `--yes`를 붙이지 않는다.
-- 실패하면 stderr의 error.hint를 읽고 다음 행동을 정한다. 종료 코드 7·8은 잠시 후 다시 시도한다.
+```sh
+mybox-cli skill install                 # ~/.claude/skills/mybox-cli/SKILL.md (Claude Code)
+mybox-cli skill install --dir <경로>    # 다른 에이전트의 skill 디렉터리
+mybox-cli skill print                   # 내용만 출력 (AGENTS.md 등에 붙여 넣을 때)
 ```
+
+- CLI를 새 버전으로 바꾸면 `mybox-cli skill install`을 다시 실행합니다. 설치 스크립트는 자동으로 실행합니다.
+- 설치한 SKILL.md를 직접 고치면 다음 설치 때 덮어쓰지 않고 종료 코드 6으로 멈춥니다. 덮어쓰려면 `--force`를 줍니다.
 
 ## 설정
 
@@ -189,7 +237,7 @@ MYBOX_E2E_TOKEN=mbx_pat_... mise exec -- go test -tags e2e ./internal/cli/ -run 
 | [api/openapi.yaml](api/openapi.yaml) | OpenAPI 3.0 명세 (코드 생성의 원본) |
 | [docs/design/cli-design.md](docs/design/cli-design.md) | CLI 설계 |
 | [docs/design/tech-stack-and-release.md](docs/design/tech-stack-and-release.md) | 기술 스택, 릴리즈 |
-| [docs/agent-guide.md](docs/agent-guide.md) | AI 에이전트용 사용 안내 |
+| [skills/mybox-cli/SKILL.md](skills/mybox-cli/SKILL.md) | AI 에이전트용 skill (실행 파일에 내장) |
 
 ## 라이선스
 

@@ -145,7 +145,7 @@ func (a *App) newRoot() *cobra.Command {
 	}
 	for _, c := range []*cobra.Command{
 		a.searchCmd(), a.trashCmd(), a.storageCmd(), a.urlCmd(), a.authCmd(),
-		a.apiCmd(), a.schemaCmd(root), a.versionCmd(),
+		a.apiCmd(), a.schemaCmd(root), a.skillCmd(), a.versionCmd(),
 	} {
 		c.GroupID = "other"
 		root.AddCommand(c)
