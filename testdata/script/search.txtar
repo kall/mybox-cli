@@ -1,0 +1,23 @@
+# 검색
+
+exec mybox-cli search files 회의록 -r --jq '.resources[].path'
+stdout '^/문서/회의록.pdf$'
+
+exec mybox-cli search files --category document --in /문서 -r --jq '.resources[].name'
+stdout '메모.txt'
+! stdout readme.md
+
+exec mybox-cli search folders --path /문서 -r --jq '.resources[].path'
+stdout '^/문서/$'
+
+exec mybox-cli search files --from 2000-01-01 --all -r --jq '.resources | length'
+stdout '^3$'
+
+# 조건 없음, 잘못된 count, 잘못된 날짜: 종료 코드 2 (API 호출 전 검사)
+exit-code 2 mybox-cli search files
+stderr CLI_USAGE
+exit-code 2 mybox-cli search files x --count 10
+stderr '20~200'
+exit-code 2 mybox-cli search files --from 2026/01/01
+stderr 'YYYY-MM-DD'
+exit-code 2 mybox-cli search files --category pdf

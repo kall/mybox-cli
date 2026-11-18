@@ -1,0 +1,23 @@
+# --dry-run: 쓰기 요청은 보내지 않고 계획만 출력
+
+exec mybox-cli mkdir /새폴더 --dry-run
+stdout '"dryRun":true'
+stdout '"method":"POST"'
+stdout '"folderName":"새폴더"'
+! stdout 'Bearer'
+exit-code 5 mybox-cli stat /새폴더
+
+exec mybox-cli rm /문서/회의록.pdf /readme.md --dry-run
+stdout '"method":"DELETE"'
+exec mybox-cli stat /readme.md
+
+# 영구 삭제도 --dry-run이면 --yes 없이 계획만 출력
+exec mybox-cli trash empty --dry-run
+stdout '"method":"DELETE"'
+
+exec mybox-cli -q upload a.txt /문서 --dry-run
+stdout '"fileName":"a.txt"'
+stdout '"fileSize":2'
+
+-- a.txt --
+a

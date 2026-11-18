@@ -1,0 +1,67 @@
+# 조회 명령, 대상 지정, 오류 형식
+
+exec mybox-cli version
+stdout '"version":"dev"'
+
+exec mybox-cli ls
+stdout '"name":"문서"'
+stdout '"name":"readme.md"'
+! stderr .
+
+exec mybox-cli ls / --format table
+stdout '^TYPE +NAME'
+stdout 'folder +문서'
+
+exec mybox-cli ls /문서 -r --jq '.resources[].name'
+stdout '^2026$'
+stdout '^회의록.pdf$'
+
+exec mybox-cli ls /문서 --count 1 --all --ndjson -r --jq .name
+cmp stdout ls-all.golden
+
+exec mybox-cli stat /문서/회의록.pdf --jq '{name,size,type}'
+stdout '{"name":"회의록.pdf","size":11,"type":"file"}'
+
+# ID로 지정 (접두사 없이, id: 접두사)
+exec mybox-cli stat $DOCS_ID -r --jq .name
+stdout '^문서$'
+exec mybox-cli stat id:$DOCS_ID -r --jq .fileCount
+stdout '^2$'
+
+# 경로 없음: 종료 코드 5
+exit-code 5 mybox-cli stat /문서/없음.pdf
+stderr '"code":"CLI_NOT_FOUND_PATH"'
+! stdout .
+
+# / 를 빠뜨린 경로: 종료 코드 2
+exit-code 2 mybox-cli stat 문서/회의록.pdf
+stderr '"code":"CLI_INVALID_TARGET"'
+stderr '/문서/회의록.pdf'
+
+# 파일을 폴더처럼 ls: 종료 코드 2
+exit-code 2 mybox-cli ls /readme.md
+stderr CLI_NOT_A_FOLDER
+
+# 인자 수 오류, 알 수 없는 플래그: 종료 코드 2
+exit-code 2 mybox-cli stat
+stderr '"code":"CLI_USAGE"'
+exit-code 2 mybox-cli ls --nope
+stderr '"code":"CLI_USAGE"'
+
+# 토큰 없음/잘못됨: 종료 코드 3
+env MYBOX_TOKEN=wrong
+exit-code 3 mybox-cli ls
+stderr '"code":"PLAT-401"'
+stderr '"hint":'
+
+# schema는 토큰 없이 동작
+env MYBOX_TOKEN=
+exec mybox-cli schema --jq '.commands | length'
+stdout '^27$'
+exec mybox-cli schema -r --jq '.commands[] | select(.command=="ls") | .operations | join(",")'
+stdout '^listFolderResources,listRootResources$'
+
+-- ls-all.golden --
+2026
+메모.txt
+회의록.pdf
