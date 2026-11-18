@@ -1,0 +1,694 @@
+# MYBOX Open API 명세 (비공식)
+# 출처: https://developers.mybox.naver.com/ (2026-11-18 조사)
+# 공식 사이트가 OpenAPI 파일을 공개하지 않아 문서를 바탕으로 직접 작성함.
+# 실측 결과(docs/research/verification-log.md)를 description에 '(실측)'으로 표시.
+openapi: 3.0.3
+info:
+  title: MYBOX Open API
+  version: "1"
+  description: 네이버 MYBOX 개인 액세스 토큰 기반 Open API
+servers:
+  - url: https://open-api.mybox.naver.com
+security:
+  - bearerAuth: []
+
+tags:
+  - name: drive
+    description: 드라이브 속성
+  - name: resources
+    description: 파일/폴더
+  - name: files
+    description: 업로드/다운로드
+  - name: search
+    description: 검색
+  - name: trash
+    description: 휴지통
+
+paths:
+  /v1/drive/storage:
+    get:
+      tags: [drive]
+      operationId: getStorage
+      summary: 내 파일 속성 조회
+      x-doc: https://developers.mybox.naver.com/docs/dms_storage
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Storage" }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      tags: [drive]
+      operationId: updateTrashAutoDeleteDays
+      summary: 휴지통 자동 삭제 주기 설정
+      x-doc: https://developers.mybox.naver.com/docs/dms_trash_routine
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [trashAutoDeleteDays]
+              properties:
+                trashAutoDeleteDays:
+                  type: integer
+                  enum: [0, 5, 15, 30, 50]
+                  description: 0은 끔
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [trashAutoDeleteDays]
+                properties:
+                  trashAutoDeleteDays: { type: integer }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/drive/resources:
+    get:
+      tags: [resources]
+      operationId: listRootResources
+      summary: 루트 파일/폴더 목록 조회
+      x-doc: https://developers.mybox.naver.com/docs/dms_root
+      parameters:
+        - $ref: "#/components/parameters/ResourceSort"
+        - $ref: "#/components/parameters/ListCount"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResourceList" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/drive/folders/{folderId}/resources:
+    get:
+      tags: [resources]
+      operationId: listFolderResources
+      summary: 특정 폴더 내 파일/폴더 목록 조회
+      x-doc: https://developers.mybox.naver.com/docs/dms_list
+      parameters:
+        - name: folderId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/ResourceSort"
+        - $ref: "#/components/parameters/ListCount"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResourceList" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/drive/resources/{resourceId}:
+    parameters:
+      - $ref: "#/components/parameters/ResourceId"
+    get:
+      tags: [resources]
+      operationId: getResource
+      summary: 개별 파일/폴더 속성 조회
+      description: 휴지통에 있는 항목도 200을 돌려주며, 이때 parentId는 휴지통 내부 폴더 ID(실측)
+      x-doc: https://developers.mybox.naver.com/docs/dms_resourceId
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResourceDetail" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [resources]
+      operationId: deleteResource
+      summary: 파일/폴더 삭제 (휴지통으로 이동)
+      x-doc: https://developers.mybox.naver.com/docs/files_delete
+      responses:
+        "204": { description: No Content }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/drive/folders:
+    post:
+      tags: [resources]
+      operationId: createFolder
+      summary: 폴더 생성
+      x-doc: https://developers.mybox.naver.com/docs/files_create_folder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [folderName]
+              properties:
+                folderName: { type: string }
+                parentId:
+                  type: string
+                  description: 생략하면 루트에 생성
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NamedResource" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/drive/files:
+    post:
+      tags: [files]
+      operationId: createUploadUrl
+      summary: 파일 업로드 URL 생성
+      description: |
+        발급받은 uploadUrl(https://open-api-fs.mybox.naver.com/v1/storage/upload?auth=4&stoken=...)에
+        Authorization 헤더 없이 multipart/form-data로 POST하고 파일 필드 이름은 Filedata.
+        uploadUrl은 48시간 유효하고 1회만 사용 가능.
+        스토리지 응답(실측): 200 {"resourceId": "...", "name": "...", "fileSize": 23}
+        주의(실측): fileSize를 실제보다 작게 보내면 내용이 잘린 채 저장되고 200이 옴.
+        같은 이름이 있고 isOverwrite가 false 또는 생략이면 409. 덮어쓰면 resourceId 유지.
+      x-doc: https://developers.mybox.naver.com/docs/files_upload
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fileName, fileSize]
+              properties:
+                fileName:
+                  type: string
+                  description: 확장자 포함
+                fileSize:
+                  type: integer
+                  format: int64
+                  minimum: 0
+                parentId:
+                  type: string
+                  description: 생략하면 루트
+                isOverwrite: { type: boolean }
+                resume:
+                  type: boolean
+                  description: 이어올리기. modifiedTime과 함께 전송
+                modifiedTime:
+                  type: string
+                  description: 파일 수정 일시. 서버가 형식을 검증하지 않음(실측). RFC 3339로 보낼 것
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [uploadUrl]
+                properties:
+                  uploadUrl: { type: string, format: uri }
+                  offset:
+                    type: integer
+                    format: int64
+                    description: 이어올리기 시작점 (처음이면 0)
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/drive/files/{fileId}/download:
+    get:
+      tags: [files]
+      operationId: createDownloadUrl
+      summary: 파일 다운로드 URL 생성
+      x-doc: https://developers.mybox.naver.com/docs/files_download
+      parameters:
+        - name: fileId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [downloadUrl, expiresIn]
+                properties:
+                  downloadUrl:
+                    type: string
+                    format: uri
+                    description: 1회용, 10분 유효. Authorization 헤더 없이 GET. 두 번째 요청은 403(실측)
+                  expiresIn: { type: integer }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/drive/resources/{resourceId}/copy:
+    parameters:
+      - $ref: "#/components/parameters/ResourceId"
+    post:
+      tags: [resources]
+      operationId: copyResource
+      summary: 파일/폴더 복사
+      description: 바디를 비우면 루트에 원본 이름으로 복사됨(실측). 같은 이름이 있으면 409
+      x-doc: https://developers.mybox.naver.com/docs/files_copy
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                parentId:
+                  type: string
+                  description: 생략하면 루트
+                name:
+                  type: string
+                  description: 생략하면 원본 이름. 확장자 포함
+                isOverwrite: { type: boolean, default: false }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NamedResource" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/drive/resources/{resourceId}/move:
+    parameters:
+      - $ref: "#/components/parameters/ResourceId"
+    post:
+      tags: [resources]
+      operationId: moveResource
+      summary: 파일/폴더 이동
+      x-doc: https://developers.mybox.naver.com/docs/files_move
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [parentId]
+              properties:
+                parentId: { type: string }
+                isOverwrite: { type: boolean, default: false }
+      responses:
+        "200": { description: OK (본문 없음, 실측) }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/drive/resources/{resourceId}/rename:
+    parameters:
+      - $ref: "#/components/parameters/ResourceId"
+    post:
+      tags: [resources]
+      operationId: renameResource
+      summary: 파일/폴더 이름 변경
+      x-doc: https://developers.mybox.naver.com/docs/files_rename
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  description: 확장자 포함
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [name]
+                properties:
+                  name: { type: string }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/drive/resources/{resourceId}/favorite:
+    parameters:
+      - $ref: "#/components/parameters/ResourceId"
+    post:
+      tags: [resources]
+      operationId: favoriteResource
+      summary: 파일/폴더 즐겨찾기 표시
+      x-doc: https://developers.mybox.naver.com/docs/dms_favorite
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FavoriteState" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/drive/resources/{resourceId}/unfavorite:
+    parameters:
+      - $ref: "#/components/parameters/ResourceId"
+    post:
+      tags: [resources]
+      operationId: unfavoriteResource
+      summary: 파일/폴더 즐겨찾기 표시 해제
+      x-doc: https://developers.mybox.naver.com/docs/dms_unfavorite
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FavoriteState" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/search/resources/files:
+    get:
+      tags: [search]
+      operationId: searchFiles
+      summary: 파일 검색
+      description: q, category, startDate/endDate 중 하나 이상 필요. 분당 30회 제한.
+      x-doc: https://developers.mybox.naver.com/docs/search_files_resources
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+          description: 공백과 확장자를 AND로 처리
+        - name: category
+          in: query
+          schema:
+            type: string
+            enum: [image, video, audio, document, archive, executable, etc]
+        - $ref: "#/components/parameters/StartDate"
+        - $ref: "#/components/parameters/EndDate"
+        - $ref: "#/components/parameters/DateField"
+        - $ref: "#/components/parameters/ParentPath"
+        - $ref: "#/components/parameters/SearchCount"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  resources:
+                    type: array
+                    items: { $ref: "#/components/schemas/FileSearchItem" }
+                  responseMetaData: { $ref: "#/components/schemas/ResponseMetaData" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/search/resources/folders:
+    get:
+      tags: [search]
+      operationId: searchFolders
+      summary: 폴더 검색
+      description: q, path, startDate/endDate 중 하나 이상 필요. 분당 30회 제한.
+      x-doc: https://developers.mybox.naver.com/docs/search_folders_resources
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+          description: 공백을 AND로 처리
+        - name: path
+          in: query
+          schema: { type: string }
+          description: 지정한 폴더만 검색. 다른 조건은 무시
+        - $ref: "#/components/parameters/StartDate"
+        - $ref: "#/components/parameters/EndDate"
+        - $ref: "#/components/parameters/DateField"
+        - $ref: "#/components/parameters/ParentPath"
+        - $ref: "#/components/parameters/SearchCount"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  resources:
+                    type: array
+                    items: { $ref: "#/components/schemas/FolderSearchItem" }
+                  responseMetaData: { $ref: "#/components/schemas/ResponseMetaData" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/drive/trash:
+    get:
+      tags: [trash]
+      operationId: listTrash
+      summary: 휴지통 파일/폴더 목록 조회
+      x-doc: https://developers.mybox.naver.com/docs/dms_trash_list
+      parameters:
+        - name: sort
+          in: query
+          schema: { type: string, default: "deletedAt,desc" }
+          description: "기준: deletedAt, name, type, location, size / 순서: asc, desc"
+        - $ref: "#/components/parameters/ListCount"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TrashList" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [trash]
+      operationId: emptyTrash
+      summary: 휴지통 전체 삭제 (영구 삭제)
+      x-doc: https://developers.mybox.naver.com/docs/files_trash_clean
+      responses:
+        "204": { description: No Content }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/drive/trash/{resourceId}:
+    parameters:
+      - $ref: "#/components/parameters/ResourceId"
+    delete:
+      tags: [trash]
+      operationId: deleteTrashResource
+      summary: 휴지통 파일/폴더 영구 삭제
+      x-doc: https://developers.mybox.naver.com/docs/files_trash_clean_resourceId
+      responses:
+        "204": { description: No Content }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/drive/trash/{resourceId}/restore:
+    parameters:
+      - $ref: "#/components/parameters/ResourceId"
+    post:
+      tags: [trash]
+      operationId: restoreTrashResource
+      summary: 휴지통 파일/폴더 복원
+      x-doc: https://developers.mybox.naver.com/docs/files_trash_restore
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                isOverwrite: { type: boolean, default: false }
+      responses:
+        "200": { description: OK (본문 없음, 실측). 휴지통에 없으면 404 }
+        default: { $ref: "#/components/responses/Error" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: 개인 액세스 토큰 (mbx_pat_...)
+
+  parameters:
+    ResourceId:
+      name: resourceId
+      in: path
+      required: true
+      schema: { type: string }
+    Cursor:
+      name: cursor
+      in: query
+      schema: { type: string }
+      description: 이전 응답의 responseMetaData.nextCursor
+    ListCount:
+      name: count
+      in: query
+      schema: { type: integer, default: 100, maximum: 1000 }
+    SearchCount:
+      name: count
+      in: query
+      schema: { type: integer, default: 20, minimum: 20, maximum: 200 }
+    ResourceSort:
+      name: sort
+      in: query
+      schema: { type: string }
+      description: "기준: name, createdAt, modifiedAt, accessedAt / 순서: asc, desc (예: name,asc)"
+    StartDate:
+      name: startDate
+      in: query
+      schema: { type: string, format: date-time }
+    EndDate:
+      name: endDate
+      in: query
+      schema: { type: string, format: date-time }
+    DateField:
+      name: dateField
+      in: query
+      schema: { type: string, enum: [created, modified], default: created }
+    ParentPath:
+      name: parentPath
+      in: query
+      schema: { type: string }
+      description: 이 폴더 아래만 검색 (예 /문서/)
+
+  responses:
+    Error:
+      description: 에러
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: PLAT-{HTTP 상태 코드}
+          example: PLAT-400
+        message: { type: string, example: BAD_REQUEST }
+        requestId: { type: string }
+        timestamp: { type: string, format: date-time }
+
+    Storage:
+      type: object
+      required: [fileCounts, maxFileBytes, quotaBytes, trashAutoDeleteDays, usedBytes]
+      properties:
+        fileCounts: { $ref: "#/components/schemas/FileCounts" }
+        maxFileBytes: { type: integer, format: int64 }
+        quotaBytes: { type: integer, format: int64 }
+        usedBytes: { type: integer, format: int64 }
+        trashAutoDeleteDays: { type: integer }
+
+    FileCounts:
+      type: object
+      required: [archive, audio, document, etc, executable, image, total, video]
+      properties:
+        archive: { type: integer }
+        audio: { type: integer }
+        document: { type: integer }
+        etc: { type: integer }
+        executable: { type: integer }
+        image: { type: integer }
+        total: { type: integer }
+        video: { type: integer }
+
+    ResourceItem:
+      type: object
+      required: [accessedAt, createdAt, isFavorite, isHidden, lastModifiedBy, modifiedAt, name, parentId, resourceId, size, type]
+      properties:
+        resourceId: { type: string }
+        parentId: { type: string }
+        name: { type: string }
+        type:
+          type: string
+          enum: [file, folder]
+        category: { type: string }
+        size: { type: integer, format: int64 }
+        isFavorite: { type: boolean }
+        isHidden: { type: boolean }
+        lastModifiedBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        modifiedAt: { type: string, format: date-time }
+        accessedAt: { type: string, format: date-time }
+
+    ResourceDetail:
+      allOf:
+        - $ref: "#/components/schemas/ResourceItem"
+        - type: object
+          properties:
+            fileCount:
+              type: integer
+              description: 폴더일 때만
+            subFolderCount:
+              type: integer
+              description: 폴더일 때만
+
+    ResourceList:
+      type: object
+      required: [fileCount, resources, responseMetaData, subFolderCount]
+      properties:
+        fileCount: { type: integer }
+        subFolderCount: { type: integer }
+        resources:
+          type: array
+          items: { $ref: "#/components/schemas/ResourceItem" }
+        responseMetaData: { $ref: "#/components/schemas/ResponseMetaData" }
+
+    TrashItem:
+      type: object
+      required: [accessedAt, createdAt, deletedAt, lastModifiedBy, modifiedAt, name, parentId, resourceId, size, type]
+      properties:
+        resourceId: { type: string }
+        parentId: { type: string }
+        name: { type: string }
+        type: { type: string }
+        category: { type: string }
+        size: { type: integer, format: int64 }
+        lastModifiedBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        modifiedAt: { type: string, format: date-time }
+        accessedAt: { type: string, format: date-time }
+        deletedAt: { type: string, format: date-time }
+
+    TrashList:
+      type: object
+      required: [fileCount, resources, responseMetaData, subFolderCount]
+      properties:
+        fileCount: { type: integer }
+        subFolderCount: { type: integer }
+        resources:
+          type: array
+          items: { $ref: "#/components/schemas/TrashItem" }
+        responseMetaData: { $ref: "#/components/schemas/ResponseMetaData" }
+
+    ResponseMetaData:
+      type: object
+      properties:
+        nextCursor:
+          type: string
+          description: 없으면 마지막 페이지
+
+    NamedResource:
+      type: object
+      required: [name, resourceId]
+      properties:
+        name: { type: string }
+        resourceId: { type: string }
+
+    FavoriteState:
+      type: object
+      required: [isFavorite, resourceId]
+      properties:
+        isFavorite: { type: boolean }
+        resourceId: { type: string }
+
+    FileSearchItem:
+      type: object
+      properties:
+        resourceId: { type: string }
+        parentId: { type: string }
+        name: { type: string }
+        category: { type: string }
+        size: { type: integer, format: int64 }
+        path: { type: string }
+        parentPath: { type: string }
+        createdAt: { type: string, format: date-time }
+        modifiedAt: { type: string, format: date-time }
+
+    FolderSearchItem:
+      type: object
+      properties:
+        resourceId: { type: string }
+        parentId: { type: string }
+        name: { type: string }
+        path: { type: string }
+        parentPath: { type: string }
+        createdAt: { type: string, format: date-time }
+        modifiedAt: { type: string, format: date-time }
