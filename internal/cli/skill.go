@@ -72,10 +72,10 @@ func bodyHash(body []byte) string {
 
 // renderSkill은 내장 SKILL.md의 version을 실제 CLI 버전으로 바꾼다.
 // installHash가 있으면 installed_sha256에 기록한다.
-func renderSkill(installHash string) (doc []byte, hash string, err error) {
+func renderSkill(installHash string) ([]byte, error) {
 	front, body, ok := splitFrontmatter(skills.MyboxCLI)
 	if !ok {
-		return nil, "", mybox.NewError(mybox.CodeInternal, mybox.ExitUnknown, "내장 SKILL.md에 앞머리가 없습니다", "")
+		return nil, mybox.NewError(mybox.CodeInternal, mybox.ExitUnknown, "내장 SKILL.md에 앞머리가 없습니다", "")
 	}
 	front = setFrontValue(front, skillVerKey, strconv.Quote(Build.Version))
 	if installHash != "" {
@@ -86,7 +86,16 @@ func renderSkill(installHash string) (doc []byte, hash string, err error) {
 	buf.Write(front)
 	buf.WriteString(skillDelimiter)
 	buf.Write(body)
-	return buf.Bytes(), bodyHash(body), nil
+	return buf.Bytes(), nil
+}
+
+// skillBodyHash는 설치본에 기록할 본문 해시를 돌려준다.
+func skillBodyHash() (string, error) {
+	_, body, ok := splitFrontmatter(skills.MyboxCLI)
+	if !ok {
+		return "", mybox.NewError(mybox.CodeInternal, mybox.ExitUnknown, "내장 SKILL.md에 앞머리가 없습니다", "")
+	}
+	return bodyHash(body), nil
 }
 
 // modifiedReason은 기존 설치본을 덮어쓰면 안 되는 이유다. 빈 값이면 고치지 않은 설치본이다.
@@ -123,7 +132,7 @@ skill과 CLI의 버전은 항상 같다. CLI를 새 버전으로 바꾸면 'skil
 		),
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			doc, _, err := renderSkill("")
+			doc, err := renderSkill("")
 			if err != nil {
 				return err
 			}
@@ -150,11 +159,17 @@ skill과 CLI의 버전은 항상 같다. CLI를 새 버전으로 바꾸면 'skil
 		),
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			res, err := installSkill(dir, force)
+			plan, err := planSkillInstall(dir, force)
 			if err != nil {
 				return err
 			}
-			return a.p.Print(res)
+			if a.planLocal("skill 설치: " + plan.Path) {
+				return nil
+			}
+			if err := plan.write(); err != nil {
+				return err
+			}
+			return a.p.Print(okResult("skill-install", "path", plan.Path, "version", Build.Version, "status", plan.Status, "installedSha256", plan.Hash))
 		},
 	}
 	install.Flags().StringVar(&dir, "dir", "", "설치할 디렉터리 (기본: ~/.claude/skills/mybox-cli)")
@@ -164,7 +179,16 @@ skill과 CLI의 버전은 항상 같다. CLI를 새 버전으로 바꾸면 'skil
 	return cmd
 }
 
-func installSkill(dir string, force bool) (map[string]any, error) {
+// skillInstall은 쓰기 전에 계산한 설치 계획이다.
+type skillInstall struct {
+	Path   string
+	Status string
+	Hash   string
+	Doc    []byte
+}
+
+// planSkillInstall은 기존 파일을 확인하고 설치 계획을 만든다. 파일을 쓰지 않는다.
+func planSkillInstall(dir string, force bool) (*skillInstall, error) {
 	if dir == "" {
 		home, err := os.UserHomeDir()
 		if err != nil || home == "" {
@@ -191,20 +215,28 @@ func installSkill(dir string, force bool) (map[string]any, error) {
 			status = "forced"
 		}
 	}
-	_, hash, err := renderSkill("")
+	hash, err := skillBodyHash()
 	if err != nil {
 		return nil, err
 	}
-	doc, _, _ := renderSkill(hash)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, mybox.NewError(mybox.CodeLocalFile, mybox.ExitUnknown, "설치 디렉터리를 만들 수 없습니다: "+err.Error(), "")
+	doc, err := renderSkill(hash)
+	if err != nil {
+		return nil, err
 	}
-	// 같은 디렉터리의 임시 파일에 쓴 뒤 이름을 바꾼다.
+	return &skillInstall{Path: path, Status: status, Hash: hash, Doc: doc}, nil
+}
+
+// write는 설치 계획을 디스크에 쓴다. 같은 디렉터리의 임시 파일에 쓴 뒤 이름을 바꾼다.
+func (s *skillInstall) write() error {
+	dir := filepath.Dir(s.Path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return mybox.NewError(mybox.CodeLocalFile, mybox.ExitUnknown, "설치 디렉터리를 만들 수 없습니다: "+err.Error(), "")
+	}
 	tmp, err := os.CreateTemp(dir, ".SKILL.md.*")
 	if err != nil {
-		return nil, mybox.NewError(mybox.CodeLocalFile, mybox.ExitUnknown, "SKILL.md를 쓸 수 없습니다: "+err.Error(), "")
+		return mybox.NewError(mybox.CodeLocalFile, mybox.ExitUnknown, "SKILL.md를 쓸 수 없습니다: "+err.Error(), "")
 	}
-	_, werr := tmp.Write(doc)
+	_, werr := tmp.Write(s.Doc)
 	cerr := tmp.Close()
 	if werr == nil {
 		werr = cerr
@@ -213,11 +245,11 @@ func installSkill(dir string, force bool) (map[string]any, error) {
 		werr = os.Chmod(tmp.Name(), 0o644)
 	}
 	if werr == nil {
-		werr = os.Rename(tmp.Name(), path)
+		werr = os.Rename(tmp.Name(), s.Path)
 	}
 	if werr != nil {
 		_ = os.Remove(tmp.Name())
-		return nil, mybox.NewError(mybox.CodeLocalFile, mybox.ExitUnknown, "SKILL.md를 쓸 수 없습니다: "+werr.Error(), "")
+		return mybox.NewError(mybox.CodeLocalFile, mybox.ExitUnknown, "SKILL.md를 쓸 수 없습니다: "+werr.Error(), "")
 	}
-	return okResult("skill-install", "path", path, "version", Build.Version, "status", status, "installedSha256", hash), nil
+	return nil
 }

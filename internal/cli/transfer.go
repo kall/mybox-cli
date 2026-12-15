@@ -133,20 +133,32 @@ API: GET /v1/drive/files/{fileId}/download + 다운로드 URL GET`,
 			}
 			req := mybox.DownloadRequest{FileID: it.ID, Force: force}
 			if output == "-" {
+				if a.planLocal("download " + it.ID + " → stdout") {
+					return nil
+				}
 				req.Writer = a.out
 			} else {
 				dest := output
 				if dest == "" {
 					dest = "."
 				}
-				// 끝이 / 이면 폴더로 보고 없으면 만든다.
-				if strings.HasSuffix(dest, "/") || strings.HasSuffix(dest, string(os.PathSeparator)) {
-					if err := os.MkdirAll(dest, 0o755); err != nil {
-						return mybox.NewError(mybox.CodeLocalFile, mybox.ExitUsage, "로컬 폴더를 만들 수 없습니다: "+err.Error(), "")
+				// 끝이 / 이거나 이미 폴더이면 그 안에 원래 이름으로 저장한다.
+				dirTarget := strings.HasSuffix(output, "/") || strings.HasSuffix(output, string(os.PathSeparator))
+				if !dirTarget {
+					if st, err := os.Stat(dest); err == nil && st.IsDir() {
+						dirTarget = true
 					}
 				}
-				if st, err := os.Stat(dest); err == nil && st.IsDir() {
+				if dirTarget {
 					dest = filepath.Join(dest, safeName(it.Name))
+				}
+				if a.planLocal("download " + it.ID + " → " + dest) {
+					return nil
+				}
+				if strings.HasSuffix(output, "/") || strings.HasSuffix(output, string(os.PathSeparator)) {
+					if err := os.MkdirAll(output, 0o755); err != nil {
+						return mybox.NewError(mybox.CodeLocalFile, mybox.ExitUsage, "로컬 폴더를 만들 수 없습니다: "+err.Error(), "")
+					}
 				}
 				req.Dest = dest
 				req.Progress = a.progress("다운로드")

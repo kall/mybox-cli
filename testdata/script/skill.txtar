@@ -37,6 +37,11 @@ exec mybox-cli skill install --dir new/skill
 stdout '"status":"created"'
 exists new/skill/SKILL.md
 
+# --dry-run이면 파일을 쓰지 않는다
+exec mybox-cli skill install --dir dry/skill --dry-run
+stdout '"actions"'
+! exists dry/skill/SKILL.md
+
 -- other/SKILL.md --
 ---
 name: mybox-cli

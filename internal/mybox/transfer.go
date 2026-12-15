@@ -91,9 +91,9 @@ func (c *Client) Upload(ctx context.Context, r UploadRequest) (*UploadResult, er
 	if err := mw.Close(); err != nil {
 		return nil, err
 	}
+	// Close가 덧붙인 "\r\n--경계--\r\n"을 본문 뒤에 붙일 꼬리로 쓴다.
 	tail := append([]byte(nil), head.Bytes()[headLen:]...)
 	head.Truncate(headLen)
-	tail = append([]byte("\r\n"), bytes.TrimPrefix(tail, []byte("\r\n"))...)
 
 	body := io.LimitReader(f, size)
 	if r.Progress != nil {

@@ -26,6 +26,10 @@ func CollectAll(ctx context.Context, cursor string, maxPages int, fetch PageFunc
 	var first map[string]json.RawMessage
 	all := []json.RawMessage{}
 	next := cursor
+	seen := map[string]bool{}
+	if cursor != "" {
+		seen[cursor] = true
+	}
 	for page := 1; ; page++ {
 		raw, err := fetch(ctx, next)
 		if err != nil {
@@ -53,6 +57,10 @@ func CollectAll(ctx context.Context, cursor string, maxPages int, fetch PageFunc
 		if next == "" || (maxPages > 0 && page >= maxPages) {
 			break
 		}
+		if seen[next] {
+			return nil, &Error{Code: CodeBadResponse, Message: "페이지 응답의 nextCursor가 반복됩니다: " + next, exit: ExitUnknown}
+		}
+		seen[next] = true
 	}
 	if onItem != nil {
 		return nil, nil

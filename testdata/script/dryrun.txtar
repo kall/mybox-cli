@@ -19,5 +19,20 @@ exec mybox-cli -q upload a.txt /문서 --dry-run
 stdout '"fileName":"a.txt"'
 stdout '"fileSize":2'
 
+# auth login/logout는 keyring에 쓰지 않고 계획만 출력
+stdin token.txt
+exec mybox-cli auth login --token-stdin --no-verify --dry-run
+stdout '"actions"'
+stdout 'keyring'
+exec mybox-cli auth logout --dry-run
+stdout '"actions"'
+
+# download는 로컬 파일을 만들지 않는다
+exec mybox-cli download /문서/회의록.pdf out.txt --dry-run
+stdout '"actions"'
+! exists out.txt
+
 -- a.txt --
 a
+-- token.txt --
+mbx_pat_dryrun

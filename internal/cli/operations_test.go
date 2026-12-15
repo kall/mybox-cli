@@ -2,6 +2,7 @@ package cli
 
 import (
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -87,7 +88,7 @@ func TestEveryCommandHasExample(t *testing.T) {
 			if sub.Hidden || sub.Name() == "help" {
 				continue
 			}
-			if sub.Runnable() && sub.Example == "" && !contains([]string{"version", "logout"}, sub.Name()) {
+			if sub.Runnable() && sub.Example == "" && !slices.Contains([]string{"version", "logout"}, sub.Name()) {
 				t.Errorf("%s: Example이 없습니다", sub.CommandPath())
 			}
 			walk(sub)

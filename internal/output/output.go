@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
-	"strings"
+	"strconv"
 	"text/tabwriter"
 
 	"github.com/itchyny/gojq"
@@ -205,7 +205,9 @@ func str(v any) string {
 	case string:
 		return t
 	case float64:
-		return strings.TrimSuffix(fmt.Sprintf("%.0f", t), ".0")
+		// 'f'와 정밀도 -1은 가장 짧으면서 원래 값으로 되돌릴 수 있는 표기를 만든다.
+		// 1234 → "1234", 1.5 → "1.5" (예전 코드는 1.5를 "2"로 잘못 표시했다).
+		return strconv.FormatFloat(t, 'f', -1, 64)
 	case bool:
 		return fmt.Sprint(t)
 	}
@@ -225,7 +227,11 @@ func firstNonEmpty(s ...string) string {
 // Error는 오류를 stderr에 JSON으로 쓰고 종료 코드를 돌려준다.
 func (p *Printer) Error(err error) int {
 	e := mybox.AsError(err)
-	b, _ := mybox.MarshalJSON(map[string]any{"error": e})
+	b, merr := mybox.MarshalJSON(map[string]any{"error": e})
+	if merr != nil {
+		// Details에 JSON으로 만들 수 없는 값이 있어도 code와 message는 출력한다.
+		b, _ = mybox.MarshalJSON(map[string]any{"error": map[string]any{"code": e.Code, "message": e.Message}})
+	}
 	var buf bytes.Buffer
 	if p.Pretty {
 		_ = json.Indent(&buf, b, "", "  ")
