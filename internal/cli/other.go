@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -77,7 +78,7 @@ func (a *App) searchSub(files bool) *cobra.Command {
 					o.ParentPath += "/"
 				}
 			}
-			if o.Category != "" && !contains(mybox.SearchCategories, o.Category) {
+			if o.Category != "" && !slices.Contains(mybox.SearchCategories, o.Category) {
 				return mybox.UsageError("--category는 %s 중 하나여야 합니다", strings.Join(mybox.SearchCategories, ", "))
 			}
 			if o.DateField != "" && o.DateField != "created" && o.DateField != "modified" {
@@ -118,26 +119,19 @@ func parseDateFlag(name, v string, endOfDay bool) (*time.Time, error) {
 	if v == "" {
 		return nil, nil
 	}
-	if t, err := time.Parse(time.RFC3339, v); err == nil {
-		return &t, nil
+	var (
+		t   time.Time
+		err error
+	)
+	if endOfDay {
+		t, err = auth.ParseDate(v)
+	} else {
+		t, err = auth.ParseDateStart(v)
 	}
-	t, err := time.ParseInLocation("2006-01-02", v, auth.KST)
 	if err != nil {
 		return nil, mybox.UsageError("%s 형식이 올바르지 않습니다 (YYYY-MM-DD 또는 RFC 3339): %s", name, v)
 	}
-	if endOfDay {
-		t = t.Add(24*time.Hour - time.Second)
-	}
 	return &t, nil
-}
-
-func contains(list []string, v string) bool {
-	for _, s := range list {
-		if s == v {
-			return true
-		}
-	}
-	return false
 }
 
 // ---- 휴지통 ----
@@ -400,6 +394,9 @@ Linux Secret Service)에 저장한다. 만료일을 주면 만료 7일 전부터
 					return err
 				}
 			}
+			if a.planLocal("keyring에 토큰 저장: " + string(auth.SourceKeyring)) {
+				return nil
+			}
 			if err := a.store.Save(cred); err != nil {
 				return err
 			}
@@ -423,6 +420,9 @@ Linux Secret Service)에 저장한다. 만료일을 주면 만료 7일 전부터
 		Short: "저장한 토큰 삭제",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if a.planLocal("keyring에서 토큰 삭제: " + string(auth.SourceKeyring)) {
+				return nil
+			}
 			removed, err := a.store.Delete()
 			if err != nil {
 				return err

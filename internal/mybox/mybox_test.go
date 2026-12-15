@@ -290,3 +290,18 @@ func TestCollectAll(t *testing.T) {
 		t.Fatalf("maxPages: %s", raw)
 	}
 }
+
+func TestCollectAllRepeatedCursor(t *testing.T) {
+	calls := 0
+	fetch := func(ctx context.Context, cursor string) (json.RawMessage, error) {
+		calls++
+		return json.RawMessage(`{"resources":[],"responseMetaData":{"nextCursor":"same"}}`), nil
+	}
+	_, err := mybox.CollectAll(context.Background(), "", 0, fetch, nil)
+	if e := mybox.AsError(err); e.Code != mybox.CodeBadResponse {
+		t.Fatalf("반복 cursor는 오류여야 합니다: %v", err)
+	}
+	if calls != 2 {
+		t.Fatalf("두 번째 페이지에서 멈춰야 합니다: %d회", calls)
+	}
+}

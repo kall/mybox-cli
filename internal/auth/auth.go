@@ -133,14 +133,31 @@ func (s *Store) Delete() (bool, error) {
 
 // ParseDate는 "2027-02-16" 또는 RFC 3339 날짜를 읽는다. 날짜만 있으면 그날 끝(KST)으로 본다.
 func ParseDate(s string) (time.Time, error) {
-	if t, err := time.Parse(time.RFC3339, s); err == nil {
-		return t, nil
-	}
-	t, err := time.ParseInLocation("2006-01-02", s, KST)
+	t, dateOnly, err := parseDate(s)
 	if err != nil {
 		return time.Time{}, err
 	}
-	return t.Add(24*time.Hour - time.Second), nil
+	if dateOnly {
+		return t.Add(24*time.Hour - time.Second), nil
+	}
+	return t, nil
+}
+
+// ParseDateStart는 "2027-02-16" 또는 RFC 3339 날짜를 읽는다. 날짜만 있으면 그날 0시(KST)로 본다.
+func ParseDateStart(s string) (time.Time, error) {
+	t, _, err := parseDate(s)
+	return t, err
+}
+
+func parseDate(s string) (t time.Time, dateOnly bool, err error) {
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t, false, nil
+	}
+	t, err = time.ParseInLocation("2006-01-02", s, KST)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	return t, true, nil
 }
 
 // KST는 MYBOX가 쓰는 시간대다. tzdata 없이도 동작하도록 고정 오프셋을 쓴다.

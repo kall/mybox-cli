@@ -220,8 +220,12 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		var b struct{ FolderName, ParentId string }
 		_ = json.NewDecoder(r.Body).Decode(&b)
 		parent := orDefault(b.ParentId, s.root)
-		if b.FolderName == "" || s.folder(parent) == nil {
-			plat(w, map[bool]int{true: 400, false: 404}[b.FolderName == ""])
+		if b.FolderName == "" {
+			plat(w, 400)
+			return
+		}
+		if s.folder(parent) == nil {
+			plat(w, 404)
 			return
 		}
 		if s.child(parent, b.FolderName) != nil {

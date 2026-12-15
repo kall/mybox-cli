@@ -64,3 +64,19 @@ func TestDaysLeft(t *testing.T) {
 		t.Fatal("nil expected")
 	}
 }
+
+func TestParseDateStart(t *testing.T) {
+	got, err := ParseDateStart("2026-11-25")
+	want := time.Date(2026, 11, 25, 0, 0, 0, 0, KST)
+	if err != nil || !got.Equal(want) {
+		t.Fatalf("날짜만: %v %v", got, err)
+	}
+	rfc := "2026-11-25T10:30:00+09:00"
+	got, err = ParseDateStart(rfc)
+	if err != nil || got.Format(time.RFC3339) != rfc {
+		t.Fatalf("RFC 3339: %v %v", got, err)
+	}
+	if _, err := ParseDateStart("2026/11/25"); err == nil {
+		t.Fatal("잘못된 형식은 오류여야 합니다")
+	}
+}

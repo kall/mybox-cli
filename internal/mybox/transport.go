@@ -55,6 +55,8 @@ func (d *retryDoer) Do(req *http.Request) (*http.Response, error) {
 		max = 1
 	}
 	for attempt := 1; ; attempt++ {
+		// Body를 다시 만들 수 없으면 재시도해도 빈 본문이 전송된다. 이때는 재시도하지 않는다.
+		replayable := req.Body == nil || req.GetBody != nil
 		if attempt > 1 && req.GetBody != nil {
 			body, err := req.GetBody()
 			if err != nil {
@@ -68,12 +70,12 @@ func (d *retryDoer) Do(req *http.Request) (*http.Response, error) {
 		switch {
 		case err != nil:
 			// 네트워크 오류는 서버가 처리했는지 알 수 없으므로 멱등 요청만 재시도한다.
-			retry = idempotent(req) && req.Context().Err() == nil
+			retry = replayable && idempotent(req) && req.Context().Err() == nil
 		case resp.StatusCode == http.StatusTooManyRequests:
 			// 429는 서버가 처리하지 않았으므로 모든 요청을 재시도한다.
-			retry = true
+			retry = replayable
 		case retryableStatus(resp.StatusCode):
-			retry = idempotent(req)
+			retry = replayable && idempotent(req)
 		}
 		if !retry || attempt >= max {
 			return resp, err
@@ -100,8 +102,14 @@ func (d *retryDoer) Do(req *http.Request) (*http.Response, error) {
 func (d *retryDoer) backoff(attempt int, resp *http.Response) time.Duration {
 	if resp != nil {
 		if s := resp.Header.Get("Retry-After"); s != "" {
+			// Retry-After는 초 단위 정수 또는 HTTP 날짜다.
 			if sec, err := strconv.Atoi(s); err == nil && sec >= 0 {
 				return time.Duration(sec) * time.Second
+			}
+			if at, err := http.ParseTime(s); err == nil {
+				if wait := time.Until(at); wait > 0 {
+					return wait
+				}
 			}
 		}
 	}
@@ -138,10 +146,11 @@ type PlannedRequest struct {
 	Body   json.RawMessage `json:"body,omitempty"`
 }
 
-// DryRunRecorder는 보내지 않은 쓰기 요청을 모은다.
+// DryRunRecorder는 보내지 않은 쓰기 요청과 로컬 작업 계획을 모은다.
 type DryRunRecorder struct {
 	mu       sync.Mutex
 	requests []PlannedRequest
+	actions  []string
 }
 
 // Requests는 기록한 요청 목록을 돌려준다.
@@ -151,11 +160,25 @@ func (r *DryRunRecorder) Requests() []PlannedRequest {
 	return append([]PlannedRequest(nil), r.requests...)
 }
 
+// Actions는 API 요청 없이 실행하려던 로컬 쓰기 작업(keyring, 파일) 목록을 돌려준다.
+func (r *DryRunRecorder) Actions() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.actions...)
+}
+
 // Add는 요청을 기록한다.
 func (r *DryRunRecorder) Add(p PlannedRequest) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.requests = append(r.requests, p)
+}
+
+// AddAction은 로컬 쓰기 작업 계획을 기록한다.
+func (r *DryRunRecorder) AddAction(action string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.actions = append(r.actions, action)
 }
 
 // dryRunDoer는 GET은 그대로 보내고(경로 변환 등 조회에 필요) 나머지는 기록만 한다.

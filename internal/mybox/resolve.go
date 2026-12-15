@@ -96,6 +96,7 @@ func (c *Client) childrenOf(ctx context.Context, folderID string) ([]apiclient.R
 	}
 	items = nil
 	cursor := ""
+	seen := map[string]bool{}
 	for {
 		list, _, err := c.List(ctx, folderID, ListOptions{Count: 1000, Cursor: cursor})
 		if err != nil {
@@ -110,7 +111,12 @@ func (c *Client) childrenOf(ctx context.Context, folderID string) ([]apiclient.R
 		if list.ResponseMetaData.NextCursor == nil || *list.ResponseMetaData.NextCursor == "" {
 			break
 		}
-		cursor = *list.ResponseMetaData.NextCursor
+		next := *list.ResponseMetaData.NextCursor
+		if seen[next] {
+			return nil, &Error{Code: CodeBadResponse, Message: "목록 응답의 nextCursor가 반복됩니다: " + next, exit: ExitUnknown}
+		}
+		seen[next] = true
+		cursor = next
 	}
 	c.mu.Lock()
 	c.children[folderID] = items

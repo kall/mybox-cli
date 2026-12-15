@@ -74,8 +74,12 @@ func Run(ctx context.Context, args []string, in io.Reader, out, errw io.Writer) 
 	err := root.ExecuteContext(ctx)
 	if app.dryRun && app.recorder != nil && (err == nil || errors.Is(err, mybox.ErrDryRun)) {
 		reqs := app.recorder.Requests()
+		plan := map[string]any{"dryRun": true, "requests": reqs}
+		if actions := app.recorder.Actions(); len(actions) > 0 {
+			plan["actions"] = actions
+		}
 		app.p.Suppress = false
-		if perr := app.p.Print(map[string]any{"dryRun": true, "requests": reqs}); perr != nil {
+		if perr := app.p.Print(plan); perr != nil {
 			return app.p.Error(perr)
 		}
 		return mybox.ExitOK
@@ -269,6 +273,18 @@ func (a *App) confirm(yes bool, what string, details any) error {
 	return e
 }
 
+// planLocal은 --dry-run이면 로컬 쓰기 작업 계획을 기록하고 true를 돌려준다.
+// API 요청만 기록하는 dryRunDoer와 달리 keyring, 파일 쓰기는 여기서 막는다.
+func (a *App) planLocal(action string) bool {
+	if !a.dryRun {
+		return false
+	}
+	if a.recorder != nil {
+		a.recorder.AddAction(action)
+	}
+	return true
+}
+
 func okResult(action string, kv ...any) map[string]any {
 	m := map[string]any{"ok": true, "action": action}
 	for i := 0; i+1 < len(kv); i += 2 {
@@ -280,7 +296,10 @@ func okResult(action string, kv ...any) map[string]any {
 func mergeJSON(raw json.RawMessage, extra map[string]any) json.RawMessage {
 	m := map[string]any{}
 	if len(raw) > 0 {
-		_ = json.Unmarshal(raw, &m)
+		if err := json.Unmarshal(raw, &m); err != nil {
+			// 객체가 아니면 extra만 출력한다.
+			m = map[string]any{}
+		}
 	}
 	for k, v := range extra {
 		m[k] = v

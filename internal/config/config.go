@@ -77,7 +77,11 @@ func Load() (*Config, error) {
 		c.Retry.MaxAttempts = n
 	}
 	if v := os.Getenv("MYBOX_PRETTY"); v != "" {
-		c.Output.Pretty, _ = strconv.ParseBool(v)
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return nil, mybox.UsageError("MYBOX_PRETTY는 true 또는 false여야 합니다: %s", v)
+		}
+		c.Output.Pretty = b
 	}
 	return c, nil
 }

@@ -475,7 +475,8 @@ func (c *Client) Raw(ctx context.Context, method, path string, body []byte) (jso
 	if rd != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	for _, ed := range []apiclient.RequestEditorFn{c.api.RequestEditors[0]} {
+	// 생성 클라이언트와 같게 등록된 편집기를 모두 적용한다(인증, User-Agent, Accept).
+	for _, ed := range c.api.RequestEditors {
 		if err := ed(ctx, req); err != nil {
 			return nil, err
 		}

@@ -106,7 +106,7 @@ mybox-cli rm /임시/a.txt          # 휴지통으로 이동
 mybox-cli trash ls
 mybox-cli trash restore <resourceId>
 mybox-cli trash empty --yes        # 영구 삭제는 --yes 필요
-mybox-cli mkdir /새폴더 --dry-run   # 보낼 요청만 출력
+mybox-cli mkdir /새폴더 --dry-run   # 보낼 요청과 로컬 작업만 출력
 ```
 
 ## 명령

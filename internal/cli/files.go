@@ -292,15 +292,15 @@ API: DELETE /v1/drive/resources/{resourceId}`,
 }
 
 func (a *App) favCmd(on bool) *cobra.Command {
-	use, short, api, action := "fav <경로|ID>...", "즐겨찾기 표시", "POST /v1/drive/resources/{resourceId}/favorite", "favorite"
+	name, short, api, action := "fav", "즐겨찾기 표시", "POST /v1/drive/resources/{resourceId}/favorite", "favorite"
 	if !on {
-		use, short, api, action = "unfav <경로|ID>...", "즐겨찾기 해제", "POST /v1/drive/resources/{resourceId}/unfavorite", "unfavorite"
+		name, short, api, action = "unfav", "즐겨찾기 해제", "POST /v1/drive/resources/{resourceId}/unfavorite", "unfavorite"
 	}
 	return &cobra.Command{
-		Use:     use,
+		Use:     name + " <경로|ID>...",
 		Short:   short,
 		Long:    short + "한다. 이미 같은 상태여도 성공이다.\n\nAPI: " + api,
-		Example: examples("mybox-cli " + use[:len(use)-len(" <경로|ID>...")] + " /문서/회의록.pdf"),
+		Example: examples("mybox-cli " + name + " /문서/회의록.pdf"),
 		Args:    cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := a.Client()
